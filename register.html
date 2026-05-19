@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Registar - Coin Cash</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar-container"></div>
+
+  <div class="auth-wrapper" style="margin-top: -30px;">
+    <div class="auth-box">
+      <div class="auth-logo-area">
+        <div style="margin-bottom: 10px; user-select: none; line-height: 1;">
+          <span style="font-size: 2.8rem; font-weight: 900; color: #ffffff; letter-spacing: -1.5px;">Coin</span><span style="font-size: 2.8rem; font-weight: 900; color: var(--primary); letter-spacing: -1.5px;">Cash</span>
+        </div>
+      </div>
+    <div class="auth-title">Registar Conta</div>
+    
+    <div class="form-group">
+      <input type="text" id="name" class="form-control" placeholder="Nome Completo">
+    </div>
+
+    <div class="form-group">
+      <input type="tel" id="phone" class="form-control" placeholder="Número de telefone">
+    </div>
+    
+    <div class="form-group">
+      <input type="email" id="email" class="form-control" placeholder="Email">
+    </div>
+    
+    <div class="form-group">
+      <input type="password" id="pass" class="form-control" placeholder="Senha">
+    </div>
+
+    <div class="form-group">
+      <input type="password" id="pass_confirm" class="form-control" placeholder="Confirmar senha">
+    </div>
+
+    <div class="form-group" style="margin-top: 30px;">
+      <div style="font-size: 0.85rem; color: var(--primary); margin-bottom: 5px; font-weight: bold;">Código de Convite</div>
+      <input type="text" id="ref" class="form-control" placeholder="Código de indicação" style="border-color: var(--primary);">
+    </div>
+
+    <div class="form-group" style="display: flex; align-items: center; gap: 10px; margin-top: 20px; margin-bottom: 25px;">
+      <input type="checkbox" id="terms" style="width: 18px; height: 18px; accent-color: var(--primary);">
+      <label for="terms" style="font-size: 0.85rem; color: var(--text-muted);">Li e aceito os <a href="#" onclick="document.getElementById('terms-modal').style.display='flex'; return false;" style="color: var(--primary); text-decoration: underline;">Termos e Condições</a></label>
+    </div>
+    
+    <button class="btn-submit" onclick="registerUser()">Registar Agora</button>
+    
+    <div style="text-align: center; margin-top: 25px; color: var(--text-muted); font-size: 0.9rem;">
+      Já possui uma conta? <a href="index.html" style="color: var(--primary); font-weight: bold;">Faça Login</a>
+    </div>
+  </div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    document.getElementById('topbar-container').innerHTML = '';
+    document.head.insertAdjacentHTML('beforeend', '<style>body { padding-bottom: 0 !important; background: var(--bg-main); }</style>');
+
+    (async () => {
+      await DB.init();
+      
+      // Auto-preencher o código de convite da URL (ex: ?ref=CC1234)
+      const urlParams = new URLSearchParams(window.location.search);
+      const refCode = urlParams.get('ref');
+      if (refCode) {
+        document.getElementById('ref').value = refCode;
+      }
+
+      window.registerUser = async function() {
+        const name = document.getElementById('name').value.trim();
+        const phone = document.getElementById('phone').value.trim();
+        const email = document.getElementById('email').value.trim();
+        const pass = document.getElementById('pass').value;
+        const pass_confirm = document.getElementById('pass_confirm').value;
+        const ref = document.getElementById('ref').value.trim().toUpperCase();
+        const terms = document.getElementById('terms').checked;
+        const btn = document.querySelector('.btn-submit');
+        
+        if(!name || !phone || !email || !pass || !pass_confirm) return alert('Por favor, preencha todos os campos básicos.');
+        if(pass !== pass_confirm) return alert('As senhas não coincidem!');
+        if(pass.length < 4) return alert('A senha deve ter no mínimo 4 caracteres.');
+        if(!terms) return alert('Você deve aceitar os Termos e Condições para continuar.');
+        if(DB.getUserByPhone(phone)) return alert('Este número de telefone já está cadastrado.');
+
+        // Bloquear botão para evitar duplo clique
+        btn.disabled = true;
+        btn.textContent = 'A criar conta...';
+
+        // Validar código de convite no servidor (se preenchido)
+        if (ref) {
+          const { data: inviter } = await DB.supabase.from('users').select('id').eq('referral_code', ref).single();
+          if (!inviter) {
+            btn.disabled = false;
+            btn.textContent = 'Registar Agora';
+            return alert('Código de convite inválido. Verifique e tente novamente.');
+          }
+        }
+        
+        try {
+          const user = await DB.createUser({ name, phone, email, password: pass, referred_by: ref || null });
+          DB.setCurrentUser(user);
+          window.location.href = 'dashboard.html';
+        } catch(e) {
+          btn.disabled = false;
+          btn.textContent = 'Registar Agora';
+          alert('Erro ao criar conta. Tente novamente.');
+        }
+      }
+    })();
+  </script>
+  </div>
+  <div id="terms-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:9999; justify-content:center; align-items:center; padding:20px; box-sizing:border-box;">
+    <div style="background:var(--bg-card); width:100%; max-width:400px; border-radius:12px; border:1px solid var(--border); overflow:hidden; display:flex; flex-direction:column; max-height:80vh;">
+      <div style="padding:15px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.05);">
+        <h3 style="margin:0; font-size:1.1rem; color:#fff;">Termos e Condições</h3>
+        <span onclick="document.getElementById('terms-modal').style.display='none'" style="font-size:1.5rem; color:var(--text-muted); cursor:pointer; line-height:1;">&times;</span>
+      </div>
+      <div style="padding:20px; overflow-y:auto; color:var(--text-muted); font-size:0.9rem; line-height:1.6;">
+        <p><strong>1. Aceitação:</strong> Ao registar-se na Coin Cash, você concorda com os presentes termos. A plataforma destina-se a maiores de 18 anos.</p>
+        <p><strong>2. Rendimentos:</strong> As taxas de retorno (ROI) são estimativas baseadas no mercado atual. A plataforma não garante lucros futuros idênticos aos valores passados em casos de extrema volatilidade ou força maior.</p>
+        <p><strong>3. Pagamentos:</strong> Os saques estão sujeitos a uma taxa administrativa e ao tempo de processamento das redes bancárias (E-mola, M-pesa, USDT).</p>
+        <p><strong>4. Contas:</strong> É estritamente proibido criar múltiplas contas para manipular o sistema de bónus ou indicações. Infratores terão todas as contas e fundos bloqueados permanentemente.</p>
+      </div>
+      <div style="padding:15px; border-top:1px solid var(--border); text-align:center;">
+        <button onclick="document.getElementById('terms-modal').style.display='none'; document.getElementById('terms').checked = true;" style="background:var(--primary); color:#000; border:none; padding:10px 20px; border-radius:8px; font-weight:bold; width:100%; cursor:pointer;">Eu Aceito</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

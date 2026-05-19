@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Conta Bancária</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      if (!user.accounts) user.accounts = { emola: '', bep20: '', mpesa: '' };
+
+      window.selectMethod = function() {
+        const m = document.getElementById('method-select').value;
+        document.getElementById('form-emola').style.display = m === 'emola' ? 'block' : 'none';
+        document.getElementById('form-bep20').style.display = m === 'bep20' ? 'block' : 'none';
+      };
+
+      window.saveAccount = async function() {
+        const m = document.getElementById('method-select').value;
+        if (!m || m === 'mpesa') return showToast('Selecione um método válido', 'error');
+
+        let accStr = '';
+        if (m === 'emola') {
+          const name = document.getElementById('emola-name').value.trim();
+          const num  = document.getElementById('emola-num').value.trim();
+          if (!name || !num) return showToast('Preencha nome e número do titular', 'error');
+          // Valida número moçambicano: 9 dígitos, começa por 84/85/86/87
+          const cleanNum = num.replace(/\s/g, '');
+          if (!/^8[4-7]\d{7}$/.test(cleanNum)) {
+            return showToast('Número E-mola inválido (ex: 871234567)', 'error');
+          }
+          accStr = `Titular: ${name} | Número: ${cleanNum}`;
+        } else if (m === 'bep20') {
+          const addr = document.getElementById('bep20-addr').value.trim();
+          if (!addr) return showToast('Preencha o endereço USDT', 'error');
+          if (!addr.startsWith('0x') || addr.length !== 42) {
+            return showToast('Endereço BEP20 inválido (deve começar por 0x e ter 42 caracteres)', 'error');
+          }
+          accStr = addr;
+        }
+
+        user.accounts[m] = accStr;
+        await DB.updateUser(user.id, { accounts: user.accounts });
+
+        showToast('Conta salva com sucesso!', 'success');
+        setTimeout(() => location.href='perfil.html', 1500);
+      };
+
+
+      const html = `
+        <div class="topbar">
+          <div class="topbar-logo" style="color: #fff; cursor: pointer;" onclick="history.back()">❮ Conta Bancária</div>
+        </div>
+
+        <div class="dep-card-wrap">
+          <div style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
+            <div style="margin-bottom: 20px; font-size: 0.95rem; color: var(--text-muted);">
+              Selecione o método de pagamento que deseja cadastrar para receber os seus saques.
+            </div>
+
+            <div class="input-section">
+              <div class="input-title" style="color: var(--primary);">Escolher Método</div>
+              <select id="method-select" class="dep-input" onchange="selectMethod()">
+                <option value="" disabled selected>Selecione uma opção...</option>
+                <option value="emola">E-mola</option>
+                <option value="bep20">USDT (BEP20)</option>
+                <option value="mpesa" disabled>M-Pesa (Em Breve)</option>
+              </select>
+            </div>
+
+            <!-- FORMULÁRIO E-MOLA -->
+            <div id="form-emola" style="display: none; padding-top: 15px; border-top: 1px dashed var(--border);">
+              ${user.accounts.emola ? `<div style="margin-bottom:15px; font-size:0.8rem; color:var(--primary);">Conta Atual: <br><b>${user.accounts.emola}</b></div>` : ''}
+              <div class="input-section">
+                <div class="input-title">Nome do Titular</div>
+                <input type="text" id="emola-name" class="dep-input" placeholder="Ex: João Silva">
+              </div>
+              <div class="input-section">
+                <div class="input-title">Número E-mola</div>
+                <input type="number" id="emola-num" class="dep-input" placeholder="Ex: 871234567">
+              </div>
+              <button class="btn-buy" onclick="saveAccount()">Salvar Conta E-mola</button>
+            </div>
+
+            <!-- FORMULÁRIO USDT BEP20 -->
+            <div id="form-bep20" style="display: none; padding-top: 15px; border-top: 1px dashed var(--border);">
+              ${user.accounts.bep20 ? `<div style="margin-bottom:15px; font-size:0.8rem; color:var(--primary);">Endereço Atual: <br><b style="word-break:break-all;">${user.accounts.bep20}</b></div>` : ''}
+              <div class="input-section">
+                <div class="input-title">Endereço da Carteira USDT (Rede BSC/BEP20)</div>
+                <input type="text" id="bep20-addr" class="dep-input" placeholder="Ex: 0x...">
+              </div>
+              <button class="btn-buy" onclick="saveAccount()">Salvar Endereço USDT</button>
+            </div>
+
+          </div>
+        </div>
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

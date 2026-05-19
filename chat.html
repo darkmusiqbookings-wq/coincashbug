@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Suporte ao Cliente</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { height: 100%; overflow: hidden; }
+    #app { height: 100%; display: flex; flex-direction: column; }
+    .chat-container {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      background: var(--bg-card);
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin: 10px 15px 15px;
+      overflow: hidden;
+    }
+    .chat-box {
+      flex: 1;
+      min-height: 0;
+      overflow-y: scroll !important;
+      -webkit-overflow-scrolling: touch;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg { max-width: 80%; padding: 12px 15px; border-radius: 15px; font-size: 0.95rem; line-height: 1.4; word-wrap: break-word; }
+    .msg.user { background: var(--primary); color: #000; align-self: flex-end; border-bottom-right-radius: 2px; }
+    .msg.admin { background: rgba(255,255,255,0.1); color: #fff; align-self: flex-start; border-bottom-left-radius: 2px; }
+    .chat-input-area { flex-shrink: 0; display: flex; padding: 10px; background: rgba(0,0,0,0.5); border-top: 1px solid var(--border); }
+    .chat-input { flex: 1; background: rgba(255,255,255,0.1); border: none; padding: 12px 15px; border-radius: 25px; color: #fff; outline: none; }
+    .chat-input:focus { border: 1px solid var(--primary); }
+    .chat-send-btn { background: var(--primary); border: none; width: 45px; height: 45px; border-radius: 50%; display: flex; justify-content: center; align-items: center; cursor: pointer; margin-left: 10px; color: #000; font-size: 1.2rem; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      let _lastMsgCount = 0;
+      let _userScrolledUp = false;
+
+      // Sanitizar texto para prevenir XSS — converte caracteres HTML perigosos em entidades seguras
+      function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.appendChild(document.createTextNode(text));
+        return div.innerHTML;
+      }
+
+      window.sendMessage = async function() {
+        const input = document.getElementById('chatInput');
+        const text = input.value.trim();
+        if(!text) return;
+        // Limite de 500 caracteres para evitar abuso
+        if(text.length > 500) return showToast('Mensagem muito longa (máx 500 caracteres)', 'error');
+        input.disabled = true;
+        await DB.addMessage({ userId: user.id, sender: 'user', text: text });
+        input.value = '';
+        input.disabled = false;
+        _userScrolledUp = false;
+        await DB.refreshMessages();
+        renderChat(true);
+      };
+
+      window.renderChat = function(forceScroll = false) {
+        const msgs = DB.getMessages(user.id);
+        const chatBox = document.getElementById('chatBox');
+        if(!chatBox) return;
+
+        // Detecta se o utilizador está perto do fundo (menos de 100px)
+        const isNearBottom = chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 100;
+        const hasNewMessages = msgs.length > _lastMsgCount;
+        _lastMsgCount = msgs.length;
+
+        chatBox.innerHTML = msgs.length === 0 
+          ? '<div style="text-align:center; color:var(--text-muted); margin-top: 50px;">Nenhuma mensagem. Envie um "Oi" para a nossa equipa de suporte para ser atendido.</div>'
+          : msgs.map(m => `
+              <div class="msg ${m.sender === 'user' ? 'user' : 'admin'}">
+                ${escapeHtml(m.text)}
+                <div style="font-size: 0.65rem; opacity: 0.7; margin-top: 5px; text-align: right;">${new Date(m.createdAt).toLocaleTimeString()}</div>
+              </div>
+            `).join('');
+
+        // Só faz scroll para baixo se:
+        // - forceScroll (acabou de enviar mensagem), ou
+        // - chegou nova mensagem E o utilizador já estava perto do fundo
+        if (forceScroll || (hasNewMessages && isNearBottom)) {
+          chatBox.scrollTop = chatBox.scrollHeight;
+        }
+      };
+
+      const html = `
+        <div class="topbar">
+          <div class="topbar-logo" style="color: #fff; cursor: pointer;" onclick="history.back()">❮ Serviço de Suporte</div>
+        </div>
+        <div class="chat-container">
+          <div style="padding: 15px; background: rgba(0,200,83,0.1); border-bottom: 1px solid var(--primary); color: #fff; font-weight: bold; text-align: center;">
+            🎧 Central de Suporte VIP
+          </div>
+          <div class="chat-box" id="chatBox"></div>
+          <div class="chat-input-area">
+            <input type="text" id="chatInput" class="chat-input" placeholder="Digite sua mensagem..." onkeypress="if(event.key === 'Enter') sendMessage()">
+            <button class="chat-send-btn" onclick="sendMessage()">➤</button>
+          </div>
+        </div>
+        ${buildBottomNav('profile')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+      renderChat();
+      setInterval(async () => { await DB.refreshMessages(); renderChat(); }, 4000); // Polling Supabase
+    })();
+  </script>
+</body>
+</html>

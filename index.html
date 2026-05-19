@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Entrar - Coin Cash</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="topbar-container"></div>
+  <script>
+    // Injetar o topbar dinamicamente para ter o sistema de idiomas
+    // Isto roda antes do resto da página carregar visualmente
+  </script>
+  
+  <div class="auth-wrapper" style="margin-top: -30px;">
+    <div class="auth-box">
+      <div class="auth-logo-area">
+        <div style="margin-bottom: 10px; user-select: none; line-height: 1;">
+          <span style="font-size: 2.8rem; font-weight: 900; color: #ffffff; letter-spacing: -1.5px;">Coin</span><span style="font-size: 2.8rem; font-weight: 900; color: var(--primary); letter-spacing: -1.5px;">Cash</span>
+        </div>
+      </div>
+    <div class="auth-title">Fazer Login</div>
+    
+    <div class="form-group">
+      <input type="tel" id="phone" class="form-control" placeholder="Número de telefone">
+    </div>
+    
+    <div class="form-group">
+      <input type="password" id="pass" class="form-control" placeholder="Palavra-passe">
+    </div>
+    
+    <button class="btn-submit" onclick="login()">Entrar</button>
+    
+    <div style="text-align: center; margin-top: 25px; color: var(--text-muted); font-size: 0.9rem;">
+      Ainda não tem uma conta? <a href="register.html" style="color: var(--primary); font-weight: bold;">Registe-se</a>
+    </div>
+  </div>
+
+  <style>body { padding-bottom: 0 !important; background: var(--bg-main); }</style>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    
+    (async () => {
+      await DB.init();
+      if(DB.getCurrentUser()) {
+        window.location.href = 'dashboard.html';
+      }
+      
+      let loginAttempts = 0;
+      let loginBlocked = false;
+
+      window.login = async function() {
+        if (loginBlocked) return showToast('Conta bloqueada por 30 segundos. Tente novamente.', 'error');
+
+        const phone = document.getElementById('phone').value;
+        const pass = document.getElementById('pass').value;
+        
+        if(!phone || !pass) return showToast('Preencha todos os campos', 'error');
+        
+        const btn = document.querySelector('.btn-submit');
+        btn.disabled = true;
+        btn.textContent = 'A verificar...';
+
+        // Pequeno delay para evitar brute force
+        await new Promise(r => setTimeout(r, 800));
+
+        const user = DB.getUserByPhone(phone);
+        if(user && user.password === pass) {
+          DB.setCurrentUser(user);
+          window.location.href = 'dashboard.html';
+        } else {
+          loginAttempts++;
+          btn.disabled = false;
+          btn.textContent = 'Entrar';
+          if (loginAttempts >= 5) {
+            loginBlocked = true;
+            showToast('Muitas tentativas! Bloqueado por 30 segundos.', 'error');
+            setTimeout(() => { loginBlocked = false; loginAttempts = 0; }, 30000);
+          } else {
+            showToast(`Credenciais inválidas (${loginAttempts}/5 tentativas)`, 'error');
+          }
+        }
+      }
+    })();
+  </script>
+  </div>
+</body>
+</html>

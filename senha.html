@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Alterar Senha</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      window.changePassword = async function() {
+        const currentPass = document.getElementById('curr-pass').value;
+        const newPass = document.getElementById('new-pass').value;
+        const confPass = document.getElementById('conf-pass').value;
+
+        if(!currentPass || !newPass || !confPass) return showToast('Preencha todos os campos', 'error');
+        if(currentPass !== user.password) return showToast('Senha atual incorreta', 'error');
+        if(newPass !== confPass) return showToast('As senhas não coincidem', 'error');
+        if(newPass.length < 4) return showToast('A nova senha deve ter no mínimo 4 caracteres', 'error');
+
+        await DB.updateUser(user.id, { password: newPass });
+        
+        showToast('Senha alterada com sucesso!', 'success');
+        setTimeout(() => location.href='perfil.html', 1500);
+      };
+
+      const html = `
+        <div class="topbar">
+          <div class="topbar-logo" style="color: #fff; cursor: pointer;" onclick="history.back()">❮ Alterar Senha</div>
+        </div>
+
+        <div class="dep-card-wrap">
+          <div style="background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--border);">
+            <div style="margin-bottom: 20px; font-size: 0.95rem; color: var(--text-muted);">
+              Para a sua segurança, crie uma senha forte e não a partilhe com terceiros.
+            </div>
+
+            <div class="input-section">
+              <div class="input-title">Senha Atual</div>
+              <input type="password" id="curr-pass" class="dep-input" placeholder="Digite a sua senha atual">
+            </div>
+
+            <div class="input-section">
+              <div class="input-title">Nova Senha</div>
+              <input type="password" id="new-pass" class="dep-input" placeholder="Digite a nova senha">
+            </div>
+
+            <div class="input-section">
+              <div class="input-title">Confirmar Nova Senha</div>
+              <input type="password" id="conf-pass" class="dep-input" placeholder="Repita a nova senha">
+            </div>
+
+            <button class="btn-buy" style="margin-top: 20px;" onclick="changePassword()">Atualizar Senha</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

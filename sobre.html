@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Sobre Nós - COIN CASH</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .about-card {
+      background: var(--bg-card);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 15px;
+      border: 1px solid var(--border);
+    }
+    .about-title {
+      font-size: 1.2rem;
+      font-weight: bold;
+      color: var(--primary);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .about-text {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+    .highlight {
+      color: #fff;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      const html = `
+        <div class="topbar">
+          <div class="topbar-logo" style="color: #fff; cursor: pointer;" onclick="history.back()">❮ Sobre Nós</div>
+        </div>
+
+        <div style="padding: 20px; padding-bottom: 100px; margin-top: 60px;">
+          
+          <div style="text-align: center; margin-bottom: 30px;">
+            <div style="margin-bottom: 10px; user-select: none; line-height: 1;">
+              <span style="font-size: 3.5rem; font-weight: 900; color: #ffffff; letter-spacing: -2px;">Coin</span><span style="font-size: 3.5rem; font-weight: 900; color: var(--primary); letter-spacing: -2px;">Cash</span>
+            </div>
+            <div style="color: var(--primary); font-weight: bold; margin-top: 5px;">A Nova Era da Mineração Digital</div>
+          </div>
+
+          <div class="about-card">
+            <div class="about-title"><span>🚀</span> Quem Somos?</div>
+            <div class="about-text">
+              A <span class="highlight">COIN CASH</span> é uma plataforma inovadora de investimentos em infraestrutura de mineração de criptomoedas. O nosso objetivo é democratizar o acesso a rendimentos digitais, permitindo que qualquer pessoa possa alugar poder computacional ("Mineradoras") sem precisar de comprar hardware caro ou gastar energia na sua própria casa.
+            </div>
+          </div>
+
+          <div class="about-card">
+            <div class="about-title"><span>💰</span> Como Funciona?</div>
+            <div class="about-text">
+              O sistema é simples e direto:
+              <br><br>
+              1. <span class="highlight">Recarga:</span> O utilizador deposita saldo na sua conta através de USDT ou E-mola.
+              <br>
+              2. <span class="highlight">Ativação:</span> Usa o saldo para ativar uma Máquina de Mineração na aba "Investir".
+              <br>
+              3. <span class="highlight">Rendimento Diário:</span> A máquina trabalhará para si durante 40 dias. Todos os dias pode recolher os seus lucros.
+              <br>
+              4. <span class="highlight">Lucro Total:</span> No final do ciclo de 40 dias, o seu retorno total será equivalente a <span class="highlight">3x (300%)</span> do valor investido inicialmente.
+            </div>
+          </div>
+
+          <div class="about-card">
+            <div class="about-title"><span>🔒</span> Segurança e Saques</div>
+            <div class="about-text">
+              Levamos a segurança a sério. Todos os saques são processados após verificação e os pagamentos são enviados diretamente para a sua carteira USDT BEP20 ou conta E-mola que tiver cadastrado no seu perfil.
+              <br><br>
+              <span class="highlight">Taxa de Saque:</span> 5% sobre o valor para cobrir custos de rede.<br>
+              <span class="highlight">Tempo de Processamento:</span> 1 a 24 horas úteis.
+            </div>
+          </div>
+
+          <div class="about-card">
+            <div class="about-title"><span>👑</span> Sistema de Afiliados e VIP</div>
+            <div class="about-text">
+              Ao convidar novos investidores para a plataforma usando o seu código de convite, você ganha comissões diretamente no seu saldo sempre que eles ativarem máquinas de mineração.
+              Quanto mais máquinas você possuir, maior será o seu nível VIP e maiores as suas vantagens.
+            </div>
+          </div>
+
+        </div>
+
+        ${buildBottomNav('profile')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

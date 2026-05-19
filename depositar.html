@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Recarregar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      window.setAmount = function(val, btn) {
+        document.getElementById('amount').value = val;
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      };
+
+      const usdtAddress = '0x0dac6c1a49c72b41c5e30f22e3d0b8e6dc1308ec';
+      const emolaNumber = '87 363 5634';
+      const emolaName = 'Adetosa Armando';
+
+      window.copyData = function(data) {
+        navigator.clipboard.writeText(data).then(() => {
+          showToast('Copiado com sucesso!', 'success');
+        });
+      };
+
+      window.doDeposit = async function() {
+        const amountStr = document.getElementById('amount').value;
+        const amount = parseFloat(amountStr);
+        const method = document.getElementById('method').value;
+        
+        if(!amountStr || isNaN(amount) || amount <= 0) return showToast('Insira um valor numérico válido', 'error');
+        if(amount < 300) return showToast('Depósito mínimo: 300 MT', 'error');
+        if(method === 'mpesa') return showToast('M-Pesa em manutenção', 'error');
+
+        // PREPARAR TELA DE PAGAMENTO COM BASE NO METODO
+        document.getElementById('form-step-1').style.display = 'none';
+        document.getElementById('form-step-2').style.display = 'block';
+
+        if (method === 'usdt_bep20') {
+          document.getElementById('pay-title').innerText = 'Pagamento USDT (BEP20)';
+          document.getElementById('pay-instruction').innerText = 'Envie apenas USDT pela rede BSC/BEP20';
+          
+          document.getElementById('qr-container').style.display = 'block';
+          document.getElementById('qr-image').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${usdtAddress}`;
+          
+          document.getElementById('pay-label').innerText = 'Endereço da Carteira';
+          document.getElementById('pay-data').innerText = usdtAddress;
+          document.getElementById('copy-btn').setAttribute('onclick', `copyData('${usdtAddress}')`);
+          
+          const usdtAmount = (amount / 65).toFixed(2);
+          document.getElementById('pay-amount').innerText = usdtAmount + ' USDT';
+        } else if (method === 'emola') {
+          document.getElementById('pay-title').innerText = 'Pagamento E-mola';
+          document.getElementById('pay-instruction').innerText = 'Transfira o valor exato para a conta E-mola abaixo:';
+          
+          document.getElementById('qr-container').style.display = 'none'; // E-mola não precisa de QR
+          
+          document.getElementById('pay-label').innerText = `Titular: ${emolaName}`;
+          document.getElementById('pay-data').innerText = emolaNumber;
+          document.getElementById('copy-btn').setAttribute('onclick', `copyData('${emolaNumber.replace(/ /g, '')}')`);
+          
+          document.getElementById('pay-amount').innerText = amount + ' MT';
+        }
+      };
+
+      window.finalizeCryptoDeposit = async function() {
+        const amount = parseFloat(document.getElementById('amount').value);
+        const method = document.getElementById('method').value;
+        const fileInput = document.getElementById('proof-file');
+        const btn = document.querySelector('#form-step-2 .btn-buy');
+
+        if (isNaN(amount) || amount <= 0) return showToast('Valor inválido', 'error');
+        if (fileInput.files.length === 0) {
+          return showToast('Por favor, anexe o print do comprovativo', 'error');
+        }
+
+        // Desabilitar botão para evitar duplo-clique
+        btn.disabled = true;
+        btn.innerText = 'A enviar...';
+
+        const file = fileInput.files[0];
+
+        // Comprimir imagem antes de enviar
+        const compressImage = (file) => new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              const MAX_W = 400; // reduzido para garantir tamanho pequeno
+              let w = img.width, h = img.height;
+              if (w > MAX_W) { h = Math.round(h * (MAX_W / w)); w = MAX_W; }
+              canvas.width = w; canvas.height = h;
+              canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.40)); // 40% qualidade
+            };
+            img.src = e.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+
+        try {
+          const base64Proof = await compressImage(file);
+
+          const result = await DB.addDeposit({
+            userId: user.id, amount, method: method, status: 'pending', proof: base64Proof
+          });
+
+          if (!result) {
+            // O depósito falhou no servidor
+            btn.disabled = false;
+            btn.innerText = 'Enviar Comprovativo';
+            return showToast('❌ Erro ao registar depósito. Verifique a conexão e tente novamente.', 'error');
+          }
+
+          // Sucesso confirmado — avança para step 3
+          document.getElementById('form-step-2').style.display = 'none';
+          document.getElementById('form-step-3').style.display = 'block';
+
+        } catch(err) {
+          console.error('Erro ao finalizar depósito:', err);
+          btn.disabled = false;
+          btn.innerText = 'Enviar Comprovativo';
+          showToast('❌ Erro inesperado. Tente novamente.', 'error');
+        }
+      };
+
+      const html = `
+        <div class="topbar">
+          <div class="topbar-logo" style="color: #fff; cursor: pointer;" onclick="history.back()">❮ Recarregar</div>
+        </div>
+
+        <div id="form-step-1" class="dep-card-wrap">
+          <div class="dep-card">
+            <div class="dep-label">Saldo da Conta</div>
+            <div class="dep-val">MT <span style="font-size: 2.5rem;">${formatMoney(user.balance).replace(' MZN','')}</span></div>
+          </div>
+
+          <div class="input-section">
+            <div class="input-title">Valor da Recarga</div>
+            <div style="position: relative;">
+              <span style="position: absolute; left: 15px; top: 15px; font-weight: bold;">MT</span>
+              <input type="number" id="amount" class="dep-input" style="padding-left: 50px;" placeholder="Valor da Recarga">
+            </div>
+
+            <div class="presets">
+              <div class="preset-btn" onclick="setAmount(300, this)">300</div>
+              <div class="preset-btn" onclick="setAmount(1000, this)">1000</div>
+              <div class="preset-btn" onclick="setAmount(5000, this)">5000</div>
+              <div class="preset-btn" onclick="setAmount(10000, this)">10000</div>
+              <div class="preset-btn" onclick="setAmount(50000, this)">50000</div>
+            </div>
+          </div>
+
+          <div class="input-section">
+            <div class="input-title">Método de Recarga</div>
+            <select id="method" class="dep-input">
+              <option value="usdt_bep20">USDT BEP20 (Binance Smart Chain)</option>
+              <option value="emola">E-mola</option>
+              <option value="mpesa" disabled>M-Pesa (Em Breve)</option>
+            </select>
+          </div>
+
+          <button class="btn-buy" style="margin-top: 10px;" onclick="doDeposit()">Confirmar Recarga</button>
+        </div>
+
+        <div id="form-step-2" class="dep-card-wrap" style="display: none;">
+          <div style="text-align: center; background: var(--bg-card); padding: 20px; border-radius: 12px; border: 1px solid var(--primary);">
+            <div id="pay-title" style="font-size: 1.5rem; font-weight: bold; margin-bottom: 10px; color: var(--primary);">Pagamento</div>
+            <div id="pay-instruction" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">Instrução</div>
+            
+            <div id="qr-container" style="margin-bottom: 20px;">
+              <img id="qr-image" src="" style="border-radius: 10px; padding: 10px; background: #fff; width: 180px; height: 180px;">
+            </div>
+
+            <div style="margin-bottom: 20px;">
+              <div id="pay-label" style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px;">Dados</div>
+              <div id="pay-data" style="background: var(--bg-input); padding: 12px; border-radius: 8px; word-break: break-all; font-family: monospace; font-size: 1.1rem; font-weight: bold; border: 1px dashed var(--border);"></div>
+              <button id="copy-btn" style="margin-top: 10px; background: transparent; border: 1px solid var(--primary); color: var(--primary); padding: 8px 15px; border-radius: 20px; cursor: pointer; font-weight: bold;">📋 Copiar Dados</button>
+            </div>
+
+            <div style="margin-bottom: 25px; border-top: 1px solid var(--border); padding-top: 15px;">
+              <div style="font-size: 1.2rem; font-weight: bold;">Valor a enviar: <span id="pay-amount" style="color: var(--primary);"></span></div>
+            </div>
+
+            <div style="text-align: left; margin-bottom: 20px;">
+              <div class="input-title">Anexar Comprovativo (Print)</div>
+              <input type="file" id="proof-file" accept="image/*" class="dep-input" style="padding: 10px;">
+            </div>
+
+            <button class="btn-buy" onclick="finalizeCryptoDeposit()">Enviar Comprovativo</button>
+          </div>
+        </div>
+
+        <!-- TELA DE AGUARDANDO APROVAÇÃO -->
+        <div id="form-step-3" class="dep-card-wrap" style="display: none;">
+          <div style="text-align: center; background: var(--bg-card); padding: 40px 20px; border-radius: 12px; border: 1px solid var(--primary);">
+            <div style="font-size: 4rem; margin-bottom: 20px;">⏳</div>
+            <div style="font-size: 1.5rem; font-weight: bold; margin-bottom: 15px; color: var(--primary);">Aguardando Aprovação</div>
+            <div style="color: var(--text-muted); font-size: 0.95rem; margin-bottom: 30px; line-height: 1.5;">
+              O seu comprovativo foi recebido com sucesso!<br><br>A nossa equipa está a verificar a sua transação na rede. Assim que for confirmada, o saldo será creditado automaticamente na sua conta.
+            </div>
+            <button class="btn-buy" onclick="location.href='dashboard.html'">Voltar ao Início</button>
+            <div style="margin-top: 15px; font-size: 0.8rem; color: var(--text-muted);">Tempo estimado: 1 a 15 minutos</div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

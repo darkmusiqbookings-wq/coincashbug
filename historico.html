@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Histórico</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      const deposits = DB.getDeposits().filter(d => d.userId == user.id || d.user_id == user.id).map(d => ({...d, type: 'dep'}));
+      const withdraws = DB.getWithdrawals().filter(w => w.userId == user.id || w.user_id == user.id).map(w => ({...w, type: 'with'}));
+      const investments = DB.getInvestments(user.id).map(i => ({...i, type: 'inv', amount: i.investment}));
+      
+      const allTx = [...deposits, ...withdraws, ...investments].sort((a,b) => {
+        const d1 = new Date(b.created_at || b.createdAt || b.purchased_at || 0);
+        const d2 = new Date(a.created_at || a.createdAt || a.purchased_at || 0);
+        return d1 - d2;
+      });
+
+      function getStatusText(t) {
+        if (t.type === 'inv') {
+          if (t.status === 'completed') return '<span style="color:#9945ff;">Concluído</span>';
+          return '<span style="color:#00C853;">Ativo</span>';
+        }
+        if(t.status === 'pending') return '<span style="color:#f59e0b;">Pendente</span>';
+        if(t.status === 'approved') return '<span style="color:#00C853;">Aprovado</span>';
+        return '<span style="color:#ff4444;">Rejeitado</span>';
+      }
+
+
+      const html = `
+        <div class="topbar">
+          <div class="topbar-logo" style="color: #fff; cursor: pointer;" onclick="history.back()">❮ Registros</div>
+        </div>
+
+
+
+        <div class="product-list">
+          ${allTx.length === 0 ? `
+            <div style="text-align: center; padding: 50px 20px; color: var(--text-muted);">
+              <div style="font-size: 3rem; margin-bottom: 10px; opacity: 0.5;">📄</div>
+              Sem registos encontrados.
+            </div>
+          ` : allTx.map(t => {
+            const txDate = new Date(t.created_at || t.createdAt);
+            let validadeHtml = '';
+            
+            if (t.type === 'inv' && t.days) {
+              const expDate = new Date(txDate);
+              expDate.setDate(expDate.getDate() + t.days);
+              validadeHtml = `<div style="margin-top: 5px; color: #f59e0b; font-size: 0.75rem;">Validade: Até ${expDate.toLocaleDateString()} (${t.days} dias)</div>`;
+            }
+
+            return `
+            <div class="product-card" style="border-left: 4px solid ${t.type === 'dep' ? 'var(--primary)' : t.type === 'inv' ? '#9945ff' : '#ff4444'};">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                <div style="font-weight: bold;">
+                  ${t.type === 'dep' ? 'Recarregar' : t.type === 'with' ? 'Saque' : 'Plano: ' + t.name}
+                </div>
+                <div style="font-weight: bold; color: ${t.type === 'dep' ? 'var(--primary)' : t.type === 'inv' ? '#9945ff' : '#ff9999'};">
+                  ${t.type === 'with' ? '-' : '+'}${parseFloat(t.amount).toLocaleString()} MT
+                </div>
+              </div>
+              <div style="display: flex; justify-content: space-between; font-size: 0.8rem; align-items: flex-end;">
+                <div style="color: var(--text-muted);">
+                  ${txDate.toLocaleString()}
+                  ${validadeHtml}
+                </div>
+                <div>${getStatusText(t)}</div>
+
+              </div>
+            </div>
+          `}).join('')}
+        </div>
+
+        ${buildBottomNav('history')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>

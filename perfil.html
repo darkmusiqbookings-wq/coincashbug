@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Perfil</title>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#00e5ff">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      const myInvests = DB.getInvestments(user.id);
+      const newVip = Math.min(myInvests.length, 9);
+      if(user.vip !== newVip) {
+        await DB.updateUser(user.id, { vip: newVip });
+        user.vip = newVip;
+      }
+
+      const html = `
+        ${buildTopbar('Coin Cash', true)}
+
+        <div class="profile-header">
+          <div class="profile-user">
+            <div class="avatar">${user.name.charAt(0).toUpperCase()}</div>
+            <div class="user-info">
+              <h2>Olá, ${user.name}</h2>
+              <div class="user-phone">
+                (+258) ${user.phone}
+                <span class="vip-badge">👑 VIP ${user.vip}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-balances">
+            <div class="bal-item">
+              <div class="bal-label">Saldo da Conta</div>
+              <div class="bal-value">${formatMoney(user.balance)}</div>
+            </div>
+            <div class="bal-item">
+              <div class="bal-label">Conta de Renda</div>
+              <div class="bal-value">${(user.profit_history ? user.profit_history.reduce((sum, p) => sum + p.amount, 0) : 0).toLocaleString()} MZN</div>
+            </div>
+          </div>
+
+          <div style="background: var(--bg-card); border-radius: 12px; display: flex; justify-content: space-around; padding: 15px 0;">
+            <div class="action-item" onclick="location.href='depositar.html'">
+              <div style="font-size: 1.5rem; color: var(--primary); margin-bottom: 5px;">💳</div>
+              <div style="font-size: 0.8rem;">Recarregar</div>
+            </div>
+            <div class="action-item" onclick="location.href='sacar.html'">
+              <div style="font-size: 1.5rem; color: var(--primary); margin-bottom: 5px;">📤</div>
+              <div style="font-size: 0.8rem;">Saque</div>
+            </div>
+            <div class="action-item" onclick="location.href='conta.html'">
+              <div style="font-size: 1.5rem; color: var(--primary); margin-bottom: 5px;">🏦</div>
+              <div style="font-size: 0.8rem;">Conta Bancária</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-menu">
+          <div class="menu-item" onclick="location.href='sobre.html'">
+            <div class="menu-item-left"><span class="menu-icon">🏢</span> Sobre Nós</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="installApp()">
+            <div class="menu-item-left"><span class="menu-icon">📱</span> Baixar Aplicativo</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="location.href='historico.html'">
+            <div class="menu-item-left"><span class="menu-icon">📋</span> Registros</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="location.href='servicos.html'">
+            <div class="menu-item-left"><span class="menu-icon">🎧</span> Serviço / Suporte</div>
+            <span>▶</span>
+          </div>
+          <div class="menu-item" onclick="location.href='senha.html'">
+            <div class="menu-item-left"><span class="menu-icon">🔒</span> Alterar Senha</div>
+            <span>▶</span>
+          </div>
+          
+          <div class="menu-item" onclick="logout()" style="justify-content: center; color: #ff4444; margin-top: 20px;">
+            Sair da Conta
+          </div>
+        </div>
+
+        ${buildBottomNav('profile')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+
+      // LÓGICA DE INSTALAÇÃO DO APLICATIVO (PWA)
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(console.error);
+      }
+
+      let deferredPrompt;
+      window.addEventListener('beforeinstallprompt', (e) => {
+        // Previne o popup automático do Chrome
+        e.preventDefault();
+        deferredPrompt = e;
+      });
+
+      window.installApp = async function() {
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          const { outcome } = await deferredPrompt.userChoice;
+          deferredPrompt = null;
+        } else {
+          // Detectar dispositivo
+          const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+          
+          const modal = document.createElement('div');
+          modal.innerHTML = `
+            <div id="install-modal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);backdrop-filter:blur(10px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;transition:0.3s;">
+              <div style="background:var(--bg-card);border:1px solid var(--primary);border-radius:20px;padding:30px;max-width:400px;text-align:center;box-shadow:0 10px 40px rgba(0,229,255,0.2);transform:translateY(20px);transition:0.4s;">
+                <h2 style="color:var(--text-main);margin-bottom:15px;font-size:1.4rem;">Instalar Aplicativo</h2>
+                ${isIOS ? 
+                  `<p style="color:var(--text-muted);font-size:0.95rem;line-height:1.6;margin-bottom:25px;">Para instalar no <b>iPhone / iPad</b>:<br><br>1. Toque no ícone de <b>Partilhar</b> (o quadrado com uma seta para cima) na barra inferior do Safari.<br><br>2. Deslize para baixo e selecione <b>"Adicionar ao Ecrã Principal"</b> (Add to Home Screen).</p>` : 
+                  `<p style="color:var(--text-muted);font-size:0.95rem;line-height:1.6;margin-bottom:25px;">Para instalar no <b>Android</b>:<br><br>1. Toque no menu de opções <b>(três pontinhos ⋮)</b> no canto superior ou inferior do navegador.<br><br>2. Selecione <b>"Adicionar à Tela Inicial"</b> ou <b>"Instalar Aplicativo"</b>.</p>`
+                }
+                <button onclick="closeInstallModal()" style="width:100%;background:linear-gradient(90deg,var(--primary),#009dff);color:#000;border:none;padding:15px;border-radius:8px;font-weight:bold;text-transform:uppercase;">Entendi</button>
+              </div>
+            </div>
+          `;
+          document.body.appendChild(modal.firstElementChild);
+          
+          setTimeout(() => {
+            const m = document.getElementById('install-modal');
+            if(m) {
+                m.style.opacity = '1';
+                m.firstElementChild.style.transform = 'translateY(0)';
+            }
+          }, 10);
+
+          window.closeInstallModal = function() {
+            const m = document.getElementById('install-modal');
+            if(m) {
+                m.style.opacity = '0';
+                m.firstElementChild.style.transform = 'translateY(20px)';
+                setTimeout(() => m.remove(), 300);
+            }
+          };
+        }
+      };
+
+    })();
+  </script>
+</body>
+</html>

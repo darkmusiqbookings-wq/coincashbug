@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Investir</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      // ── PROTECÇÃO ANTI-DUPLO-CLAIM ────────────────────────────────────────
+      // Set de IDs de investimentos já reclamados NESTA sessão de página.
+      // Mesmo que o utilizador clique múltiplas vezes antes do reload, o Set impede.
+      window._claimedThisSession = window._claimedThisSession || new Set();
+
+      // ── DATA REAL DO SERVIDOR (antes de renderizar) ───────────────────────
+      // Usamos a data do servidor para evitar manipulação do relógio do dispositivo.
+      let todayStr = new Date().toISOString().split('T')[0];
+      try {
+        const timeRes = await fetch('https://worldtimeapi.org/api/timezone/Africa/Maputo');
+        if (timeRes.ok) { const td = await timeRes.json(); todayStr = td.datetime.split('T')[0]; }
+      } catch(e) { console.warn('WorldTimeAPI indisponível — usando data local.'); }
+
+      // ── INVESTIMENTOS FRESCOS DO SUPABASE (bypass cache) ─────────────────
+      // Isto garante que mesmo em múltiplos separadores, o last_claim está actualizado.
+      try {
+        const { data: freshInvs, error: invErr } = await DB.supabase
+          .from('investments').select('*').eq('user_id', user.id);
+        if (!invErr && freshInvs) {
+          // Substituir no cache os investimentos deste utilizador com dados frescos
+          DB.cache.investments = DB.cache.investments.filter(i => i.userId != user.id);
+          freshInvs.forEach(i => DB.cache.investments.push({
+            ...i, userId: i.user_id, packageId: i.package_id, createdAt: i.purchased_at
+          }));
+        }
+      } catch(e) { console.warn('Não foi possível refrescar investimentos:', e); }
+
+      const myInvests = DB.getInvestments(user.id);
+
+      // ── HANDLER DE RECEBER LUCRO ──────────────────────────────────────────
+      window.claimProductProfit = async function(invId, pkgId, btnElement) {
+        // Barreira 1: flag global de processamento
+        if (window.isProcessingAction) return;
+        // Barreira 2: Set de sessão — impede duplo clique mesmo antes de resposta do servidor
+        if (window._claimedThisSession.has(invId)) {
+          if (btnElement) { btnElement.style.display = 'none'; }
+          return showToast('Lucro já recebido hoje!', 'info');
+        }
+
+        window.isProcessingAction = true;
+        // Marcar imediatamente no Set de sessão — qualquer clique subsequente é bloqueado
+        window._claimedThisSession.add(invId);
+
+        if (btnElement) {
+          // Faz o botão desaparecer no exato segundo do clique
+          btnElement.style.display = 'none';
+          btnElement.removeAttribute('onclick');
+        }
+
+        try {
+          // Data real do servidor (segunda verificação dentro da função)
+          let realDateStr = new Date().toISOString().split('T')[0];
+          try {
+            const timeRes = await fetch('https://worldtimeapi.org/api/timezone/Africa/Maputo');
+            if (timeRes.ok) { const td = await timeRes.json(); realDateStr = td.datetime.split('T')[0]; }
+          } catch(e) {}
+
+          const inv = DB.cache.investments.find(i => i.id == invId);
+          if (!inv) {
+            window.isProcessingAction = false;
+            window._claimedThisSession.delete(invId);
+            if (btnElement) { btnElement.style.display = ''; btnElement.innerText = 'Receber'; }
+            return showToast('Investimento não encontrado', 'error');
+          }
+
+          // Barreira 3: verificação DIRECTA no servidor (source of truth)
+          const { data: dbInv, error: dbInvErr } = await DB.supabase
+            .from('investments').select('last_claim, status, claimed_days').eq('id', inv.id).single();
+
+          if (dbInv) {
+            if (dbInv.last_claim === realDateStr) {
+              window.isProcessingAction = false;
+              if (btnElement) { btnElement.style.display = 'none'; }
+              return showToast('Lucro já recebido hoje!', 'info');
+            }
+            if (dbInv.status === 'completed') {
+              window.isProcessingAction = false;
+              return showToast('O ciclo deste produto está concluído!', 'error');
+            }
+            inv.claimed_days = dbInv.claimed_days;
+            inv.status = dbInv.status;
+          }
+
+          // Procurar o produto tanto em CRYPTO_PRODUCTS como em STOCK_PRODUCTS
+          const pkg = (CRYPTO_PRODUCTS.find(p => p.id == pkgId)) || (STOCK_PRODUCTS.find(p => p.id == pkgId));
+          if (!pkg) {
+            window.isProcessingAction = false;
+            return showToast('Produto não encontrado', 'error');
+          }
+
+          const purchaseDate = new Date(inv.purchased_at || inv.created_at || inv.createdAt || Date.now());
+          const expDate = new Date(purchaseDate);
+          expDate.setDate(expDate.getDate() + (inv.days || pkg.days));
+          const realCurrentDate = new Date(realDateStr);
+
+          if (realCurrentDate >= expDate) {
+            await DB.updateInvestment(inv.id, { status: 'completed' });
+            window.isProcessingAction = false;
+            return showToast('O ciclo deste produto expirou!', 'error');
+          }
+
+          const newClaimedDays = (inv.claimed_days || 0) + 1;
+          // Gravar no servidor PRIMEIRO antes de creditar o saldo
+          await DB.updateInvestment(inv.id, { last_claim: realDateStr, claimed_days: newClaimedDays, status: inv.status });
+
+          // Actualizar cache local imediatamente após gravação
+          inv.last_claim = realDateStr;
+          inv.claimed_days = newClaimedDays;
+
+          // Saldo real do servidor
+          const { data: dbUser } = await DB.supabase.from('users').select('balance, profit_history').eq('id', user.id).single();
+          if (dbUser) { user.balance = parseFloat(dbUser.balance) || 0; user.profit_history = dbUser.profit_history || []; }
+
+          user.balance += pkg.dailyReturn;
+          user.profit_history = user.profit_history || [];
+          user.profit_history.push({ date: new Date().toISOString(), amount: pkg.dailyReturn });
+          await DB.updateUser(user.id, { balance: user.balance, profit_history: user.profit_history });
+
+          showToast(`Recebeu ${pkg.dailyReturn.toLocaleString()} MZN de lucro!`, 'success');
+          setTimeout(() => location.reload(), 2000);
+        } catch (error) {
+          console.error(error);
+          window.isProcessingAction = false;
+          // Em caso de erro, remover do Set para permitir nova tentativa
+          window._claimedThisSession.delete(invId);
+          if (btnElement) {
+            // Reaparece em caso de erro
+            btnElement.style.display = '';
+            btnElement.disabled = false;
+            btnElement.style.background = '#00C853';
+            btnElement.style.color = '#000';
+            btnElement.innerText = 'Tentar Novamente';
+            // Restaurar o onclick
+            btnElement.setAttribute('onclick', `claimProductProfit(${invId}, ${pkgId}, this)`);
+          }
+        }
+      };
+
+      window.buyProduct = async function(id) {
+        if (window.isProcessingAction) return;
+        window.isProcessingAction = true;
+        
+        try {
+          // Procurar em CRYPTO_PRODUCTS e STOCK_PRODUCTS
+          const pkg = CRYPTO_PRODUCTS.find(p => p.id === id) || STOCK_PRODUCTS.find(p => p.id === id);
+          if (!pkg) { window.isProcessingAction = false; return showToast('Produto não encontrado', 'error'); }
+          if(user.balance < pkg.price) { window.isProcessingAction = false; return showToast('Saldo insuficiente', 'error'); }
+          if(myInvests.find(i => i.packageId === pkg.id)) { window.isProcessingAction = false; return showToast('Produto já ativado', 'error'); }
+
+          if(!confirm(`Ativar ${pkg.name} por ${formatMoney(pkg.price)}?`)) { window.isProcessingAction = false; return; }
+
+          const hasActiveHigher = myInvests.find(i => i.status !== 'completed' && i.investment >= pkg.price);
+          if (hasActiveHigher) { window.isProcessingAction = false; return showToast('Já tem uma máquina activa de igual ou superior valor. Aguarde o ciclo terminar.', 'error'); }
+
+          const maxCompletedPrice = myInvests.filter(i => i.status === 'completed').reduce((max, i) => Math.max(max, i.investment), 0);
+          if (maxCompletedPrice > 0 && pkg.price <= maxCompletedPrice) {
+            window.isProcessingAction = false;
+            return showToast('Evolução Obrigatória: Compre uma máquina superior ao seu último ciclo.', 'error');
+          }
+
+          // Saldo real do servidor
+          const { data: dbUser } = await DB.supabase.from('users').select('balance').eq('id', user.id).single();
+          if (!dbUser || dbUser.balance < pkg.price) {
+            window.isProcessingAction = false;
+            return showToast('Saldo insuficiente no servidor', 'error');
+          }
+
+          const balanceAnterior = dbUser.balance;
+          user.balance = balanceAnterior - pkg.price;
+          await DB.updateUser(user.id, { balance: user.balance });
+
+          // Se o registo do investimento falhar, REVERTER o saldo imediatamente
+          try {
+            await DB.addInvestment({
+              userId: user.id, packageId: pkg.id, name: pkg.name,
+              investment: pkg.price, returnTotal: pkg.totalReturn, days: pkg.days, claimed_days: 0
+            });
+          } catch (invError) {
+            console.error('Falha ao registar investimento — a reverter saldo:', invError);
+            await DB.updateUser(user.id, { balance: balanceAnterior });
+            window.isProcessingAction = false;
+            return showToast('❌ Erro ao ativar produto. O seu saldo foi restaurado.', 'error');
+          }
+
+          if (user.referred_by) {
+            try {
+              const { data: inviterDb } = await DB.supabase.from('users').select('*').eq('referral_code', user.referred_by).single();
+              if (inviterDb) {
+                const bonus = pkg.price * 0.05;
+                const newBalance = (parseFloat(inviterDb.balance) || 0) + bonus;
+                const newComm = (parseFloat(inviterDb.commissions) || 0) + bonus;
+                await DB.updateUser(inviterDb.id, { balance: newBalance, commissions: newComm });
+                const localInviter = DB.cache.users.find(u => u.id === inviterDb.id);
+                if (localInviter) { localInviter.balance = newBalance; localInviter.commissions = newComm; }
+              }
+            } catch(refErr) { console.warn('Erro ao atribuir bónus de referência:', refErr); }
+          }
+
+          showToast('Ativado com sucesso!', 'success');
+          setTimeout(() => location.reload(), 1500);
+        } catch (error) {
+          console.error(error);
+          window.isProcessingAction = false;
+          showToast('❌ Erro inesperado. Verifique o seu saldo antes de tentar novamente.', 'error');
+        }
+      };
+
+      // ── FUNÇÃO AUXILIAR: renderizar um produto (usada para ambos os arrays) ─
+      function renderProductCard(p, myInvests, maxCompletedPrice, todayStr) {
+        const owned = myInvests.find(i => i.packageId === p.id);
+
+        let isExpired = false;
+        let daysRemaining = null;
+        if (owned) {
+          const purchaseDate = new Date(owned.purchased_at || owned.created_at || owned.createdAt || Date.now());
+          const expDate = new Date(purchaseDate);
+          expDate.setDate(expDate.getDate() + (owned.days || p.days));
+          const msLeft = expDate - new Date();
+          daysRemaining = Math.max(0, Math.ceil(msLeft / (1000 * 60 * 60 * 24)));
+          isExpired = new Date() >= expDate;
+        }
+
+        const isCompleted = owned && (owned.status === 'completed' || isExpired);
+        // !! Comparação com todayStr vindo do SERVIDOR — não manipulável pelo cliente
+        const canClaim = owned && !isCompleted && owned.last_claim !== todayStr;
+
+        // Countdown badge
+        let countdownHtml = '';
+        if (owned && !isCompleted) {
+          const urgencyColor = daysRemaining <= 5 ? '#ef4444' : daysRemaining <= 10 ? '#f59e0b' : '#00C853';
+          countdownHtml = `
+            <div style="background: rgba(0,0,0,0.3); border: 1px solid ${urgencyColor}; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:1.3rem;">⏳</span>
+                <div>
+                  <div style="font-size:0.72rem; color: var(--text-muted);">Validade do Produto</div>
+                  <div style="font-size:0.95rem; font-weight: bold; color: ${urgencyColor};">
+                    ${daysRemaining === 0 ? 'Expira hoje!' : `Faltam <strong>${daysRemaining}</strong> dia${daysRemaining === 1 ? '' : 's'}`}
+                  </div>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:0.72rem; color: var(--text-muted);">Dias reclamados</div>
+                <div style="font-size:0.9rem; font-weight:bold;">${owned.claimed_days || 0} / ${p.days}</div>
+              </div>
+            </div>`;
+        } else if (isCompleted) {
+          countdownHtml = `
+            <div style="background: rgba(239,68,68,0.1); border: 1px solid #ef4444; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; text-align:center;">
+              <span style="color:#ef4444; font-weight:bold; font-size:0.9rem;">✅ Ciclo concluído</span>
+            </div>`;
+        }
+
+        let btnHtml = '';
+        if (!owned) {
+          if (maxCompletedPrice > 0 && p.price <= maxCompletedPrice) {
+            btnHtml = `<button class="btn-buy" disabled style="background: var(--border); color: #888;">Upgrade Necessário</button>`;
+          } else {
+            btnHtml = `<button class="btn-buy" onclick="buyProduct(${p.id})">Ativar Agora</button>`;
+          }
+        } else if (isCompleted) {
+          btnHtml = `<button class="btn-buy" disabled style="background: #ef4444; color: #fff;">Ciclo Finalizado</button>`;
+        } else if (canClaim) {
+          // !! Botão só aparece se o servidor confirmou que não recebeu hoje
+          btnHtml = `<button class="btn-buy" style="background: #00C853; color: #000;" onclick="claimProductProfit(${owned.id}, ${p.id}, this)">💰 Receber ${p.dailyReturn.toLocaleString()} MT</button>`;
+        } else {
+          btnHtml = `<button class="btn-buy" disabled style="background: var(--border); color: #888;">Lucro Recebido Hoje</button>`;
+        }
+
+        return `
+        <div class="product-card" style="border-top: 3px solid ${p.color};">
+          <div class="product-header">
+            <img src="${p.logo}" class="product-img" style="border: 2px solid ${p.color};">
+            <div>
+              <div class="product-name" style="color: ${p.color};">${p.fullName}</div>
+              <div class="product-desc">VIP ${p.vipLevel} • ${p.days} Dias de Ciclo</div>
+            </div>
+          </div>
+          ${countdownHtml}
+          <div class="product-details">
+            <div class="p-detail"><div class="p-lbl">Preço (MT)</div><div class="p-val">${p.price.toLocaleString()}</div></div>
+            <div class="p-detail"><div class="p-lbl">Renda Diária</div><div class="p-val" style="color: var(--primary);">${p.dailyReturn.toLocaleString()}</div></div>
+            <div class="p-detail"><div class="p-lbl">Retorno Total</div><div class="p-val">${p.totalReturn.toLocaleString()}</div></div>
+          </div>
+          ${btnHtml}
+        </div>`;
+      }
+
+      const maxCompletedPrice = myInvests.filter(i => i.status === 'completed').reduce((max, i) => Math.max(max, i.investment), 0);
+
+      const html = `
+        ${buildTopbar('Investir', false)}
+
+        <div class="product-list">
+          <div style="padding: 10px 16px 4px; font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px;">⛏️ Máquinas de Mineração</div>
+          ${CRYPTO_PRODUCTS.map(p => renderProductCard(p, myInvests, maxCompletedPrice, todayStr)).join('')}
+
+          <div style="padding: 18px 16px 4px; font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px;">📈 Ações Crypto</div>
+          ${STOCK_PRODUCTS.map(p => renderProductCard(p, myInvests, maxCompletedPrice, todayStr)).join('')}
+        </div>
+
+        ${buildBottomNav('invest')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>
+

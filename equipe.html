@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Equipe</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      await DB.init();
+      const user = requireAuth();
+      if(!user) return;
+
+      let refCode = user.referral_code;
+      if (!refCode) {
+        refCode = 'CC' + Math.random().toString(36).substr(2,6).toUpperCase();
+        DB.updateUser(user.id, { referral_code: refCode });
+        user.referral_code = refCode;
+      }
+
+      const myTeam = DB.getUsers().filter(u => u.referred_by === user.referral_code);
+      const teamEarnings = user.commissions || 0;
+
+      window.copyLink = function() {
+        // Usa o origin real se estiver em HTTP (produção), senão usa o domínio configurado
+        const isHttp = window.location.protocol.startsWith('http');
+        const base = isHttp ? window.location.origin : 'https://coincash.netlify.app';
+        const link = `${base}/register.html?ref=${user.referral_code}`;
+        navigator.clipboard.writeText(link).then(() => {
+          showToast('Link copiado com sucesso!', 'success');
+        }).catch(() => {
+          // Fallback para browsers sem clipboard API
+          const ta = document.createElement('textarea');
+          ta.value = link;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast('Link copiado!', 'success');
+        });
+      };
+
+
+      const html = `
+        ${buildTopbar('Minha Equipe', false)}
+
+        <div style="background: linear-gradient(135deg, var(--bg-card), #00441b); padding: 30px 20px; text-align: center; border-bottom: 1px solid var(--border);">
+          <div style="font-size: 0.9rem; color: #fff; margin-bottom: 10px;">Código de Convite</div>
+          <div style="font-size: 2rem; font-weight: bold; color: var(--primary); letter-spacing: 2px; margin-bottom: 20px;">
+            ${user.referral_code}
+          </div>
+          <button class="btn-buy" style="width: auto; padding: 10px 30px;" onclick="copyLink()">Copiar Link</button>
+        </div>
+
+        <div style="display: flex; padding: 20px; text-align: center; border-bottom: 1px solid var(--border); background: var(--bg-main);">
+          <div style="flex: 1; border-right: 1px solid var(--border);">
+            <div style="font-size: 1.5rem; font-weight: bold;">${myTeam.length}</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 5px;">Membros Totais</div>
+          </div>
+          <div style="flex: 1;">
+            <div style="font-size: 1.5rem; font-weight: bold; color: var(--primary);">${teamEarnings}</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 5px;">Ganhos (MT)</div>
+          </div>
+        </div>
+
+        <div class="product-list">
+          <h3 style="margin-bottom: 15px; font-size: 1rem; border-left: 3px solid var(--primary); padding-left: 8px;">Membros Diretos</h3>
+          ${myTeam.length === 0 ? `
+            <div style="text-align: center; padding: 30px; color: var(--text-muted);">
+              Você ainda não tem indicados.
+            </div>
+          ` : myTeam.map(t => `
+            <div class="menu-item" style="margin-bottom: 10px;">
+              <div>
+                <div style="font-weight: bold;">${t.name}</div>
+                <div style="font-size: 0.8rem; color: var(--text-muted);">VIP ${t.vip || 0}</div>
+              </div>
+              <div style="color: var(--primary); font-size: 0.85rem;">Aprovado</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${buildBottomNav('team')}
+      `;
+
+      document.getElementById('app').innerHTML = html;
+    })();
+  </script>
+</body>
+</html>
